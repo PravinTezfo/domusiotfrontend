@@ -1,0 +1,55 @@
+{
+  "entities": {
+    "ScheduledPortChange": {
+      "title": "ScheduledPortChange",
+      "description": "A scheduled change for a device port",
+      "type": "object",
+      "properties": {
+        "Port_Number": {
+          "type": "string",
+          "description": "The port number to change"
+        },
+        "change_to": {
+          "type": "string",
+          "description": "The new status of the port"
+        },
+        "createdAt": {
+          "type": "timestamp",
+          "description": "When the schedule was created"
+        },
+        "deviceID": {
+          "type": "string",
+          "description": "The ID of the device"
+        },
+        "executed": {
+          "type": "boolean",
+          "description": "Whether the schedule has been executed"
+        },
+        "time": {
+          "type": "string",
+          "description": "The time of the scheduled change"
+        }
+      },
+      "required": ["Port_Number", "change_to", "createdAt", "deviceID", "executed", "time"]
+    },
+    "DeviceData": {
+      "title": "DeviceData",
+      "description": "Real-time state and details of a device controller node",
+      "type": "object"
+    }
+  },
+  "firestore": {
+    "/scheduledPortChanges/{scheduleId}": {
+      "schema": {
+        "$ref": "#/entities/ScheduledPortChange"
+      },
+      "description": "Scheduled port changes"
+    },
+    "/deviceData/{deviceId}": {
+      "schema": {
+        "$ref": "#/entities/DeviceData"
+      },
+      "description": "Real-time device stats and status"
+    }
+  }
+}

@@ -1,0 +1,15 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /scheduledPortChanges/{scheduleId} {
+      // Allow public read since the app uses custom backend auth, not Firebase Auth
+      allow read: if true;
+      // Only backend should write to this collection
+      allow write: if false;
+    }
+    match /deviceData/{deviceId} {
+      allow read: if true;
+      allow write: if false;
+    }
+  }
+}

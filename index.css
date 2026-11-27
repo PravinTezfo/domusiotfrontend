@@ -1,0 +1,44 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+    background-color: #0f172a;
+    color: white;
+}
+
+/* solid surface: backdrop-filter blur makes old Android GPUs flicker */
+.glass {
+    background: rgb(30, 41, 59);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.safe-area-bottom {
+    padding-bottom: env(safe-area-inset-bottom);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+    display: none;
+}
+
+.no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+}
+/* Respect the phone's "reduce motion" / "remove animations" setting */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}
+
+/* Low-effects mode for weak Chrome devices */
+.lite *, .lite *::before, .lite *::after {
+  transition: none !important;
+  animation: none !important;
+  box-shadow: none !important;
+}
+.lite button:active { transform: none !important; }

@@ -1,0 +1,7 @@
+{
+  "name": "Domusiot",
+  "description": "An intelligent home automation interface designed for mobile-first control and smart room management.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}
