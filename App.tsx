@@ -116,7 +116,7 @@ const MainApp: React.FC = () => {
                 <Route path="/room/:roomId" element={<RoomDetailScreen />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
-              {/* <VoiceAssistant /> */}
+              <VoiceAssistant />
             </MobileContainer>
           </ProtectedRoute>
         } />
