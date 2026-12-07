@@ -50,7 +50,7 @@ export const HomeProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     useDevicesData(shared);
 
   // Resync from the server when the connection returns (Firestore only had cached data while offline)
-  const isOnline = useNetworkStatus(
+  const { isOnline, recheckConnection } = useNetworkStatus(
     useCallback(() => {
       const ids = Array.from(new Set(roomsRef.current.flatMap((r) => r.deviceList || [])));
       if (ids.length) refreshDevicesData(ids);
@@ -78,6 +78,7 @@ export const HomeProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         loading,
         isRestoring,
         isOnline,
+        recheckConnection,
         ...session,
         ...control,
         ...timers,

@@ -16,6 +16,7 @@ import { AdminListPage } from './features/admin/AdminListPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Toaster } from 'react-hot-toast';
 import { VoiceAssistant } from './features/voice/VoiceAssistant';
+import { NoInternetScreen } from './components/NoInternetScreen';
 
 const ua = navigator.userAgent;
 const isChrome = /Chrome\//.test(ua) && !/Firefox|Edg|OPR/.test(ua);
@@ -130,6 +131,7 @@ const App: React.FC = () => {
     <ErrorBoundary>
       <HomeProvider>
         <MainApp />
+        <NoInternetScreen />
         <Toaster position="top-center" />
       </HomeProvider>
     </ErrorBoundary>

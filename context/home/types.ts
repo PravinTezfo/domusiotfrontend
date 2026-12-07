@@ -47,6 +47,7 @@ export interface HomeContextType {
   loading: boolean;
   isRestoring: boolean;
   isOnline: boolean;
+  recheckConnection: () => Promise<boolean>; // "Try again" on the no-internet screen
   login: (
     email: string,
     password: string,

@@ -3,6 +3,7 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useHome, visibleRooms } from '../../context/HomeContext';
 import { Header } from '../../components/Layout';
+import RoomStatusDot from '../../components/RoomStatusDot';
 
 export const HomeScreen: React.FC = () => {
   const { state, fetchUserRooms } = useHome();
@@ -60,9 +61,8 @@ export const HomeScreen: React.FC = () => {
                   >
                     <div className="flex justify-between items-start mb-3">
                       <div className="text-3xl">{room.icon}</div>
-                      {activeCount > 0 && (
-                        <div className="w-2 h-2 rounded-full bg-indigo-500 shadow-[0_0_8px_rgba(99,102,241,0.8)]" />
-                      )}
+                      {/* green = online, red = offline; uses the unfiltered room so hidden ports still count */}
+                      <RoomStatusDot room={state.rooms.find(r => r.id === room.id) ?? room} />
                     </div>
                     <h3 className="font-bold text-slate-100 group-hover:text-indigo-400 transition-colors truncate">{room.name}</h3>
                     <p className="text-xs text-slate-400">{(room.devices || []).length} Devices • {activeCount} On</p>
