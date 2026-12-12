@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Device, DeviceType } from '../../types';
 import { useHome } from '../../context/HomeContext';
 
@@ -649,7 +650,8 @@ export const DeviceControl = React.memo<DeviceControlProps>(({ device, onToggle,
       </div>
 
       {/* Advanced Timer Layout Matching Mockup */}
-      {showTimer && (
+      {/* Rendered into <body>: the card's [contain:paint] would otherwise trap a fixed overlay inside the card */}
+      {showTimer && createPortal(
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-black/70">
           <div className="bg-slate-900 border border-slate-700/60 text-white rounded-2xl w-full max-w-[290px] sm:max-w-md shadow-2xl p-4 sm:p-6 flex flex-col gap-4 sm:gap-5 overflow-y-auto max-h-[95vh] font-sans">
             
@@ -778,11 +780,12 @@ export const DeviceControl = React.memo<DeviceControlProps>(({ device, onToggle,
 
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Edit Device Name Modal */}
-      {showEdit && (
+      {showEdit && createPortal(
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-black/60">
           <div className="bg-slate-800 p-6 rounded-3xl w-full max-w-xs border border-white/10 shadow-2xl">
             <h4 className="text-lg font-bold mb-4 text-white">Edit Device</h4>
@@ -833,7 +836,8 @@ export const DeviceControl = React.memo<DeviceControlProps>(({ device, onToggle,
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

@@ -2,6 +2,11 @@ import React, { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useHome } from "../../context/HomeContext";
 import { Header } from "../../components/Layout";
+import { collection, onSnapshot } from "firebase/firestore";
+import { db } from "../../firebase";
+import { toAdminDeviceRow } from "../../context/home/useAdmin";
+
+const DEVICE_POLL_MS = 15000; // fallback refresh if the live listener fails
 
 export const AdminListPage: React.FC = () => {
   const { type } = useParams<{ type: string }>();
@@ -59,7 +64,42 @@ export const AdminListPage: React.FC = () => {
   };
 
   useEffect(() => {
-    loadData();
+    // Total Devices loads through the live listener below
+    if (type !== "total_devices") loadData();
+  }, [type]);
+
+  // Total Devices: keep Online/Offline live. The backend writes device_Status to
+  // Firestore deviceData/{id} whenever a controller connects or disconnects, so we
+  // listen to that collection (public-read, same as the user screens do).
+  // If the listener fails, fall back to re-reading the list every 15s.
+  useEffect(() => {
+    if (type !== "total_devices") return;
+    let pollTimer: ReturnType<typeof setInterval> | undefined;
+
+    const unsub = onSnapshot(
+      collection(db, "deviceData"),
+      (snapshot) => {
+        const rows = snapshot.docs
+          .map((doc) => toAdminDeviceRow({ id: doc.id, ...doc.data() }))
+          .sort((a, b) => String(a.id).localeCompare(String(b.id)));
+        setData(rows);
+        setLoading(false);
+      },
+      (err) => {
+        console.error("Live device status listener failed, polling instead", err);
+        if (!pollTimer) {
+          loadData();
+          pollTimer = setInterval(() => {
+            if (document.visibilityState === "visible") loadData();
+          }, DEVICE_POLL_MS);
+        }
+      },
+    );
+
+    return () => {
+      unsub();
+      if (pollTimer) clearInterval(pollTimer);
+    };
   }, [type]);
 
   const getTitle = () => {

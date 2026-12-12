@@ -4,6 +4,20 @@ import { apiFetch, throwApiError } from "./api";
 import { getDeviceStatus, getDeviceTypeFromName, getIconForRoomName, isOnValue } from "./helpers";
 import { AdminStats, HomeShared } from "./types";
 
+// One row of the admin "Total Devices" table, from a deviceData document (REST or Firestore)
+export function toAdminDeviceRow(d: any) {
+  const assigned = d.device_assigned_status;
+  const isActive = assigned === true || String(assigned).toLowerCase() === "active";
+  const isOnline = String(getDeviceStatus(d)).toLowerCase() === "online";
+  return {
+    id: d.id,
+    col1: d.id,
+    col3: d.device_assigned_at ? new Date(d.device_assigned_at).toLocaleDateString() : "-",
+    status: isActive ? "Active" : "Inactive",
+    deviceStatus: isOnline ? "Online" : "Offline",
+  };
+}
+
 // Admin-only operations (users, rooms, devices)
 export function useAdmin({ setLoading, mockDataRef }: HomeShared) {
   // loading flag + logging + rethrow around an admin call
@@ -262,18 +276,7 @@ export function useAdmin({ setLoading, mockDataRef }: HomeShared) {
         const res = await apiFetch("getalldevices", { method: "GET", timeoutMs: 30000 });
         if (res.ok) {
           const data = await res.json();
-          return (data.devices || []).map((d: any) => {
-            const assigned = d.device_assigned_status;
-            const isActive = assigned === true || String(assigned).toLowerCase() === "active";
-            const isOnline = String(getDeviceStatus(d)).toLowerCase() === "online";
-            return {
-              id: d.id,
-              col1: d.id,
-              col3: d.device_assigned_at ? new Date(d.device_assigned_at).toLocaleDateString() : "-",
-              status: isActive ? "Active" : "Inactive",
-              deviceStatus: isOnline ? "Online" : "Offline",
-            };
-          });
+          return (data.devices || []).map(toAdminDeviceRow);
         }
       } catch (e) {
         console.error("Failed to fetch devices", e);
