@@ -113,6 +113,8 @@ export const VoiceAssistant: React.FC = () => {
   ];
 
   if (!state.isLoggedIn || !rooms.some((r) => r.devices.length > 0)) return null;
+  // Energy pages are read-and-edit screens; the floating mic would cover their numbers and the Save bar
+  if (location.pathname.startsWith('/energy')) return null;
 
   return (
     <>

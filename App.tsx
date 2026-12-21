@@ -8,6 +8,8 @@ import { LoginScreen } from './features/auth/LoginScreen';
 import { HomeScreen } from './features/dashboard/HomeScreen';
 import { RoomDetailScreen } from './features/room/RoomDetailScreen';
 import { SettingsScreen } from './features/settings/SettingsScreen';
+import { EnergyScreen } from './features/energy/EnergyScreen';
+import { PortWattageScreen } from './features/energy/PortWattageScreen';
 import { AdminDashboard } from './features/admin/AdminDashboard';
 import { AdminUserSetup } from './features/admin/AdminUserSetup';
 import { AdminRoomDetail } from './features/admin/AdminRoomDetail';
@@ -115,6 +117,8 @@ const MainApp: React.FC = () => {
                 <Route path="/" element={<MainLayout><HomeScreen /></MainLayout>} />
                 <Route path="/settings" element={<MainLayout><SettingsScreen /></MainLayout>} />
                 <Route path="/room/:roomId" element={<RoomDetailScreen />} />
+                <Route path="/energy" element={<MainLayout><EnergyScreen /></MainLayout>} />
+                <Route path="/energy/watts" element={<PortWattageScreen />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
               <VoiceAssistant />

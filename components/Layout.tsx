@@ -11,7 +11,7 @@ export const MobileContainer: React.FC<PropsWithChildren> = ({ children }) => {
   );
 };
 
-export const Header: React.FC<{ title: string; subtitle?: string; onBack?: () => void; userName?: string; onEdit?: () => void; onRefresh?: () => void }> = ({ title, subtitle, onBack, userName, onEdit, onRefresh }) => {
+export const Header: React.FC<{ title: string; subtitle?: string; onBack?: () => void; userName?: string; onEdit?: () => void; onRefresh?: () => void; actions?: React.ReactNode }> = ({ title, subtitle, onBack, userName, onEdit, onRefresh, actions }) => {
   const navigate = useNavigate();
   const { state } = useHome();
   const initials = userName
@@ -45,6 +45,7 @@ export const Header: React.FC<{ title: string; subtitle?: string; onBack?: () =>
         {subtitle && <p className="text-slate-400 text-sm mt-1 truncate">{subtitle}</p>}
       </div>
       <div className="flex items-center gap-3">
+        {actions}
         {onRefresh && (
           <button 
             onClick={onRefresh}
