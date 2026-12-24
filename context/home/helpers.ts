@@ -1,6 +1,6 @@
 import { Dispatch, SetStateAction } from "react";
 import toast from "react-hot-toast";
-import { Device, DeviceType, HomeState } from "../../types";
+import { Device, DeviceType, HomeState, PortKind } from "../../types";
 import { TransitionEntry } from "./types";
 
 export const TRANSITION_MS = 6000;
@@ -23,11 +23,34 @@ export const getDeviceTypeFromName = (name: string): DeviceType => {
   if (n.includes("fan")) return DeviceType.FAN;
   if (n.includes("tv")) return DeviceType.TV;
   if (n.includes("ac")) return DeviceType.AC;
-  if (n.includes("heater") || n.includes("geyser") || n.includes("boiler")) return DeviceType.HEATER;
-  if (n.includes("pump")) return DeviceType.WATER_PUMP;
+  // Geyser and water pump come only from the admin's mark (port_Kind_N), never from the name
+  if (n.includes("heater") || n.includes("geyser") || n.includes("boiler") || n.includes("pump")) return DeviceType.OTHER;
   if (n.includes("plug") || n.includes("socket")) return DeviceType.PLUG_POINT;
   if (n.includes("other")) return DeviceType.OTHER;
   return DeviceType.LIGHT;
+};
+
+// Port kind set by the admin, or undefined for a normal port
+export const getPortKind = (data: any, portIndex: string | number): PortKind | undefined => {
+  const k = data?.[`port_Kind_${portIndex}`];
+  return k === "geyser" || k === "pump" ? k : undefined;
+};
+
+// Device type for a port: the admin's mark wins over the name
+export const getPortType = (name: string, kind?: PortKind): DeviceType =>
+  kind === "geyser" ? DeviceType.HEATER : kind === "pump" ? DeviceType.WATER_PUMP : getDeviceTypeFromName(name);
+
+export const getGeyserEndsAt = (data: any, portIndex: string | number): number | undefined => {
+  const v = data?.[`autoOff_EndsAt_${portIndex}`];
+  return typeof v === "number" ? v : undefined;
+};
+
+export const AUTO_OFF_DEFAULT_SEC = 15 * 60;
+// Geyser / pump run time in seconds (port_Timer_N); undefined for normal ports
+export const getAutoOffSec = (data: any, portIndex: string | number): number | undefined => {
+  if (!getPortKind(data, portIndex)) return undefined;
+  const v = Number(data?.[`port_Timer_${portIndex}`]);
+  return Number.isInteger(v) && v >= 10 && v <= 1800 ? v : AUTO_OFF_DEFAULT_SEC;
 };
 
 export const isOnValue = (v: unknown): boolean =>
@@ -71,8 +94,11 @@ export function mergeDeviceData(
 
   const newIsOn = active ? active.targetOn : isOnValue(data[`Port_Status_${portIndex}`]);
   const newName = data[labelKey] || device.name;
-  const newType = data[labelKey] ? getDeviceTypeFromName(newName) : device.type;
+  const newKind = getPortKind(data, portIndex);
+  const newType = data[labelKey] || newKind !== device.kind ? getPortType(newName, newKind) : device.type;
   const newVisible = data[`port_Show_${portIndex}`] !== false;
+  const newEndsAt = getGeyserEndsAt(data, portIndex);
+  const newAutoOff = getAutoOffSec(data, portIndex);
   const timerChanged = timerPatch
     ? JSON.stringify(device.timer) !== JSON.stringify(timerPatch.value)
     : false;
@@ -84,6 +110,9 @@ export function mergeDeviceData(
     !!device.isTransitioning === belongsToTransition &&
     device.deviceStatus === devStatus &&
     device.visible === newVisible &&
+    device.kind === newKind &&
+    device.geyserEndsAt === newEndsAt &&
+    device.autoOffSec === newAutoOff &&
     !timerChanged;
   if (unchanged) return device;
 
@@ -95,6 +124,9 @@ export function mergeDeviceData(
     isTransitioning: belongsToTransition || undefined,
     deviceStatus: devStatus,
     visible: newVisible,
+    kind: newKind,
+    geyserEndsAt: newEndsAt,
+    autoOffSec: newAutoOff,
     ...(timerPatch ? { timer: timerPatch.value } : {}),
   };
 }

@@ -10,6 +10,9 @@ export enum DeviceType {
   OTHER = 'other'
 }
 
+// Special ports marked by the admin (users cannot pick these)
+export type PortKind = 'geyser' | 'pump';
+
 export interface Device {
   id: string;
   name: string;
@@ -28,9 +31,13 @@ export interface Device {
     endDate?: string;
     repeatWeekly?: boolean;
     activeDateRangeText?: string;
+    durationMin?: number; // geyser schedules: minutes ON from onTime (offTime = onTime + this)
   };
   deviceStatus?: string;
   visible?: boolean; // port_Show_N from the device doc; false = hidden in the user app
+  kind?: PortKind; // port_Kind_N, set only by the admin
+  geyserEndsAt?: number; // autoOff_EndsAt_N: when the running auto-OFF countdown ends (ms since epoch)
+  autoOffSec?: number; // port_Timer_N: geyser / pump run time in seconds (default 900)
 }
 
 export interface Room {

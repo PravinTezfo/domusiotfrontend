@@ -1,7 +1,7 @@
 import toast from "react-hot-toast";
-import { Device, Room } from "../../types";
+import { Device, PortKind, Room } from "../../types";
 import { apiFetch, throwApiError } from "./api";
-import { getDeviceStatus, getDeviceTypeFromName, getIconForRoomName, isOnValue } from "./helpers";
+import { getDeviceStatus, getDeviceTypeFromName, getIconForRoomName, getPortKind, getPortType, isOnValue } from "./helpers";
 import { AdminStats, HomeShared } from "./types";
 
 // One row of the admin "Total Devices" table, from a deviceData document (REST or Firestore)
@@ -113,10 +113,11 @@ export function useAdmin({ setLoading, mockDataRef }: HomeShared) {
               newDevices.push({
                 id: `${deviceId}_${i}`,
                 name,
-                type: getDeviceTypeFromName(name),
+                type: getPortType(name, getPortKind(details, i)),
                 isOn: isOnValue(details[`Port_Status_${i}`]),
                 deviceStatus: getDeviceStatus(details),
                 visible: details[`port_Show_${i}`] !== false,
+                kind: getPortKind(details, i),
               });
             }
           }
@@ -202,6 +203,18 @@ export function useAdmin({ setLoading, mockDataRef }: HomeShared) {
     const res = await apiFetch("portvisibility", {
       method: "PUT",
       body: JSON.stringify({ deviceId: controllerId, portNumber, show }),
+    });
+    if (!res.ok) {
+      const errorJson = await res.json().catch(() => ({}));
+      throw new Error(errorJson.error || errorJson.message || `Failed to update port: ${res.status}`);
+    }
+  };
+
+  // Admin-only: mark a port as geyser / water pump (null = normal port)
+  const adminSetPortKind = async (controllerId: string, portNumber: number, kind: PortKind | null) => {
+    const res = await apiFetch("portkind", {
+      method: "PUT",
+      body: JSON.stringify({ deviceId: controllerId, portNumber, kind }),
     });
     if (!res.ok) {
       const errorJson = await res.json().catch(() => ({}));
@@ -318,6 +331,7 @@ export function useAdmin({ setLoading, mockDataRef }: HomeShared) {
     adminResetPassword,
     adminSetUserStatus,
     adminSetPortVisibility,
+    adminSetPortKind,
     getAdminStats,
     getAdminList,
     deleteAdminUser,

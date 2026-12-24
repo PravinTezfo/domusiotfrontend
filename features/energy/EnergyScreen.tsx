@@ -60,7 +60,7 @@ const PortLine: React.FC<{ p: PortRow; k: PeriodKey }> = ({ p, k }) => (
       <div className="text-xs text-slate-400 truncate">Port {p.port + 1} · {p.hours[k].toFixed(1)} h on × {p.watts} W</div>
     </div>
     <div className={`text-sm font-bold shrink-0 ${p.watts === 0 ? "text-slate-500" : ""}`}>
-      {fmtKwh(p.kwh[k])}<span className="text-[11px] text-slate-400 font-semibold ml-0.5">kWh</span>
+      {fmtKwh(p.kwh[k])}<span className="text-[11px] text-slate-400 font-semibold ml-0.5">units</span>
     </div>
   </div>
 );
@@ -83,7 +83,7 @@ const Row: React.FC<RowProps> = ({ icon, name, meta, kwh, share, dim, open, onCl
       </div>
       <div className="text-right shrink-0">
         <div className={`font-bold text-[15px] ${dim ? "text-slate-500" : ""}`}>
-          {fmtKwh(kwh)}<span className="text-[11px] text-slate-400 font-semibold ml-0.5">kWh</span>
+          {fmtKwh(kwh)}<span className="text-[11px] text-slate-400 font-semibold ml-0.5">units</span>
         </div>
         <div className="text-[11px] text-slate-500 mt-0.5">{share.toFixed(0)}%</div>
       </div>
@@ -108,7 +108,7 @@ function Chart({ data, k }: { data: EnergyData; k: PeriodKey }) {
         {s.kwh.map((v, i) => {
           const future = s.starts[i] > now;
           return (
-            <div key={i} title={`${fmtKwh(v)} kWh`}
+            <div key={i} title={`${fmtKwh(v)} units`}
               className={`flex-1 rounded-t ${future ? "bg-white/5" : i === lastIdx && k !== "prev" ? "bg-indigo-400" : "bg-indigo-400/35"}`}
               style={{ height: future ? 3 : `${Math.max(3, (v / max) * 100)}%` }} />
           );
@@ -185,7 +185,7 @@ export const EnergyScreen: React.FC = () => {
               return (
                 <div key={c}>
                   <div className="flex justify-between text-[11px] font-bold text-slate-400 uppercase tracking-wide mt-3 mb-1">
-                    <span>{c}</span><span className="normal-case">{fmtKwh(sum(cp, period))} kWh</span>
+                    <span>{c}</span><span className="normal-case">{fmtKwh(sum(cp, period))} units</span>
                   </div>
                   {[...cp].sort(byKwh).map((p) => <PortLine key={p.key} p={p} k={period} />)}
                 </div>
@@ -218,7 +218,7 @@ export const EnergyScreen: React.FC = () => {
 
   return (
     <>
-      <Header title="Energy Meter" subtitle="Units used at home (kWh)" userName={state.userName} onRefresh={load} />
+      <Header title="Energy Meter" subtitle="Units used at home" userName={state.userName} onRefresh={load} />
       <main className="flex-1 overflow-y-auto px-5 pb-7 relative">
         {loading && (
           <div className="absolute top-1 left-1/2 -translate-x-1/2 z-20 bg-indigo-500 text-white px-4 py-1 rounded-full text-xs font-bold shadow-lg">Updating...</div>
@@ -265,7 +265,7 @@ export const EnergyScreen: React.FC = () => {
                   <button key={k} onClick={() => { setPeriod(k); }} aria-pressed={on}
                     className={`p-3.5 rounded-[20px] text-left border transition-colors ${on ? "bg-indigo-600/15 border-indigo-400/55" : "bg-slate-800/60 border-slate-700/60"}`}>
                     <div className={`text-[11px] font-bold uppercase tracking-wide ${on ? "text-indigo-300" : "text-slate-400"}`}>{TITLE[k]}</div>
-                    <div className="text-2xl font-bold mt-1.5">{fmtKwh(v)}<span className="text-[13px] font-semibold text-slate-400 ml-1">kWh</span></div>
+                    <div className="text-2xl font-bold mt-1.5">{fmtKwh(v)}<span className="text-[13px] font-semibold text-slate-400 ml-1">units</span></div>
                     <div className="text-[11px] font-semibold mt-1 truncate">
                       {delta === null ? <span className="text-slate-500 font-medium">{compareText(k, data)}: no data</span> : (
                         <>
@@ -287,8 +287,8 @@ export const EnergyScreen: React.FC = () => {
                   </div>
                   <div className="text-[28px] font-extrabold tracking-tight mt-1.5 leading-none">
                     {period === "day"
-                      ? <>{fmtKwh(total / 24)}<span className="text-base font-semibold text-slate-400 ml-1">kWh / hour avg</span></>
-                      : <>{fmtKwh(total / Math.max(1, (data.periods[period].end - data.periods[period].start) / 86400000))}<span className="text-base font-semibold text-slate-400 ml-1">kWh / day avg</span></>}
+                      ? <>{fmtKwh(total / 24)}<span className="text-base font-semibold text-slate-400 ml-1">units / hour avg</span></>
+                      : <>{fmtKwh(total / Math.max(1, (data.periods[period].end - data.periods[period].start) / 86400000))}<span className="text-base font-semibold text-slate-400 ml-1">units / day avg</span></>}
                   </div>
                   <div className="text-xs text-slate-400 mt-1">{rangeText(period, data)}</div>
                 </div>
@@ -305,7 +305,7 @@ export const EnergyScreen: React.FC = () => {
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fcd34d" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4" /><path d="M12 17h.01" /></svg>
                 <div className="min-w-0">
                   <div className="text-[13px] font-semibold text-amber-300">{zeroCount} port{zeroCount === 1 ? " has" : "s have"} no wattage set</div>
-                  <div className="text-xs text-slate-300">Their usage counts as 0 kWh.</div>
+                  <div className="text-xs text-slate-300">Their usage counts as 0 units.</div>
                 </div>
                 <span className="ml-auto text-amber-300 text-xs font-bold whitespace-nowrap">Set watts ›</span>
               </button>

@@ -2,13 +2,19 @@ import React, { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useHome } from "../../context/HomeContext";
 import { Header } from "../../components/Layout";
-import { Room } from "../../types";
+import { PortKind, Room } from "../../types";
 import { useNotification, NotificationPopup } from "../../components/Notification";
+
+const KIND_OPTIONS: { label: string; value: PortKind | undefined; on: string }[] = [
+  { label: 'Normal', value: undefined, on: 'bg-slate-600' },
+  { label: 'Geyser', value: 'geyser', on: 'bg-orange-500' },
+  { label: 'Pump', value: 'pump', on: 'bg-sky-500' },
+];
 
 export const AdminRoomDetail: React.FC = () => {
   const { email, roomId } = useParams<{ email: string; roomId: string }>();
   const navigate = useNavigate();
-  const { fetchUserRooms, adminAddDevice, adminRemoveDevice, adminUpdateRoomName, adminSetPortVisibility, getAdminList, loading, state } = useHome();
+  const { fetchUserRooms, adminAddDevice, adminRemoveDevice, adminUpdateRoomName, adminSetPortVisibility, adminSetPortKind, getAdminList, loading, state } = useHome();
 
   const [room, setRoom] = useState<Room | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +56,33 @@ export const AdminRoomDetail: React.FC = () => {
         const next = new Set(prev);
         next.delete(portId);
         return next;
+      });
+    }
+  };
+
+  const setPortKindLocally = (portId: string, kind: PortKind | undefined) =>
+    setRoom((prev) => prev && {
+      ...prev,
+      devices: (prev.devices || []).map((d) => (d.id === portId ? { ...d, kind } : d)),
+    });
+
+  // Normal / Geyser / Pump switch (admin only; default Normal)
+  const handleSetKind = async (portId: string, current: PortKind | undefined, next: PortKind | undefined) => {
+    if (savingPorts.has(portId) || current === next) return;
+    const [controllerId, portIndex] = portId.split("_");
+
+    setPortKindLocally(portId, next);
+    setSavingPorts((prev) => new Set(prev).add(portId));
+    try {
+      await adminSetPortKind(controllerId, Number(portIndex), next ?? null);
+    } catch (e: any) {
+      setPortKindLocally(portId, current);
+      showNotification(e?.message || "Couldn't update the port. Try again.", 'error');
+    } finally {
+      setSavingPorts((prev) => {
+        const n = new Set(prev);
+        n.delete(portId);
+        return n;
       });
     }
   };
@@ -276,7 +309,7 @@ export const AdminRoomDetail: React.FC = () => {
                       return (
                         <div
                           key={device.id}
-                          className={`p-3 rounded-xl border flex items-center justify-between gap-3 transition-colors ${
+                          className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-3 transition-colors ${
                             visible ? 'bg-slate-800/50 border-slate-700/50' : 'bg-slate-900/60 border-dashed border-slate-700'
                           }`}
                         >
@@ -284,6 +317,8 @@ export const AdminRoomDetail: React.FC = () => {
                             <div className={`text-sm font-bold truncate ${visible ? 'text-slate-200' : 'text-slate-500'}`}>{device.name}</div>
                             <div className="text-[10px] text-slate-500 font-mono">{device.id}</div>
                             {!visible && <div className="text-[11px] text-amber-400/90 mt-0.5">Hidden from user</div>}
+                            {device.kind === 'geyser' && <span className="inline-block mt-1 text-[11px] font-semibold px-2 py-px rounded-full bg-orange-500/15 text-orange-300">Geyser</span>}
+                            {device.kind === 'pump' && <span className="inline-block mt-1 text-[11px] font-semibold px-2 py-px rounded-full bg-sky-500/15 text-sky-300">Water pump</span>}
                           </div>
                           <div className="flex items-center gap-3 shrink-0">
                             {/* current port state, read-only */}
@@ -311,6 +346,30 @@ export const AdminRoomDetail: React.FC = () => {
                                 <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full transition duration-300 ${visible ? 'right-0.5' : 'left-0.5'}`} />
                               </button>
                             </label>
+                            {/* Normal / Geyser / Pump: only the admin can set this */}
+                            <div className="flex flex-col items-center gap-1">
+                              <span className="text-[9px] font-semibold text-slate-500">Type</span>
+                              <div role="radiogroup" aria-label={`${device.name} type`} className="flex bg-slate-900 border border-slate-700 rounded-lg p-0.5">
+                                {KIND_OPTIONS.map((opt) => {
+                                  const selected = (device.kind ?? undefined) === opt.value;
+                                  return (
+                                    <button
+                                      key={opt.label}
+                                      type="button"
+                                      role="radio"
+                                      aria-checked={selected}
+                                      disabled={saving}
+                                      onClick={() => handleSetKind(device.id, device.kind, opt.value)}
+                                      className={`px-2 py-1 rounded-md text-[10px] font-semibold transition-colors disabled:opacity-60 ${
+                                        selected ? `${opt.on} text-white` : 'text-slate-500 hover:text-slate-300'
+                                      }`}
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
                           </div>
                         </div>
                       );

@@ -1,5 +1,5 @@
 import { Dispatch, MutableRefObject, SetStateAction } from "react";
-import { HomeState, Room, Device } from "../../types";
+import { HomeState, Room, Device, PortKind } from "../../types";
 
 // Outcome of setDevicesPower, counted per device
 export interface PowerResult {
@@ -24,6 +24,7 @@ export interface TimerDetails {
   repeatWeekly: boolean;
   repeatOn: string[];
   active: boolean;
+  durationMin?: number; // geyser schedules only
 }
 
 export interface TransitionEntry {
@@ -58,6 +59,8 @@ export interface HomeContextType {
   updateDevice: (deviceId: string, updates: Partial<Device>) => Promise<void>;
   setTimer: (deviceId: string, timerDetails: TimerDetails) => Promise<void>;
   deleteTimer: (deviceId: string, currentTimer?: any) => Promise<void>;
+  startGeyserTimer: (deviceId: string, minutes: number) => Promise<void>;
+  setPortTimer: (deviceId: string, seconds: number) => Promise<void>;
   toggleRoomPower: (roomId: string, targetState: boolean) => void;
   setDevicesPower: (deviceIds: string[], on: boolean) => Promise<PowerResult>;
   updateProfile: (firstName: string, lastName: string) => Promise<void>;
@@ -73,6 +76,7 @@ export interface HomeContextType {
   adminResetPassword: (email: string) => Promise<void>;
   adminSetUserStatus: (email: string, status: "ACTIVE" | "INACTIVE") => Promise<void>;
   adminSetPortVisibility: (controllerId: string, portNumber: number, show: boolean) => Promise<void>;
+  adminSetPortKind: (controllerId: string, portNumber: number, kind: PortKind | null) => Promise<void>;
   getAdminStats: () => Promise<AdminStats>;
   getAdminList: (type: string) => Promise<any[]>;
   deleteAdminUser: (email: string) => Promise<void>;

@@ -14,6 +14,7 @@ export function normalizeTimerDoc(data: any) {
     endDate: data.endDate || "",
     repeatWeekly: data.repeatWeekly !== undefined ? data.repeatWeekly : false,
     repeatOn: data.repeatOn || [],
+    durationMin: typeof data.durationMin === "number" ? data.durationMin : undefined,
   };
 }
 
@@ -30,6 +31,7 @@ export function timerFromRecord(rec: any): Device["timer"] | undefined {
     endDate: rec.endDate || "",
     repeatWeekly: rec.repeatWeekly !== undefined ? rec.repeatWeekly : false,
     repeatOn: rec.repeatOn || [],
+    durationMin: rec.durationMin,
   } as Device["timer"];
 }
 

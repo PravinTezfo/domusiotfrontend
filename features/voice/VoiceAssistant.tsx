@@ -86,7 +86,7 @@ export const VoiceAssistant: React.FC = () => {
     if (speech.supported) setTimeout(speech.start, 250);
   };
   const close = () => {
-    speech.stop();
+    speech.cancel();
     setIsOpen(false);
   };
 
@@ -105,10 +105,12 @@ export const VoiceAssistant: React.FC = () => {
     runCommand([text]);
   };
 
+  // Examples that work under the voice rules: exact device names, no bulk ON
+  const scopeDevices = (currentRoom ? [currentRoom] : rooms).flatMap((r) => r.devices || []);
+  const firstDevice = scopeDevices[0]?.name;
   const quickCommands = [
-    ...(currentRoom ? [`Turn off ${currentRoom.name}`] : []),
-    'Turn on all lights',
-    'Turn off all fans',
+    ...(firstDevice ? [`Turn on ${firstDevice}`] : []),
+    ...(currentRoom ? [`Turn off ${currentRoom.name}`] : ['Turn off all lights']),
     'Turn off everything',
   ];
 
@@ -137,7 +139,10 @@ export const VoiceAssistant: React.FC = () => {
             className="w-full bg-slate-900 border-t border-slate-700/60 rounded-t-3xl p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] flex flex-col gap-5"
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-white">Voice control</h2>
+              <div>
+                <h2 className="text-base font-bold text-white">Voice control</h2>
+                {currentRoom && <p className="text-xs text-slate-400 mt-0.5">Only {currentRoom.name} devices</p>}
+              </div>
               <button type="button" onClick={close} aria-label="Close" className="p-1.5 rounded-full text-slate-400 hover:text-white hover:bg-slate-800">
                 <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
               </button>
@@ -160,7 +165,7 @@ export const VoiceAssistant: React.FC = () => {
                   </button>
                 </div>
                 <p className="text-sm text-slate-400">
-                  {speech.listening ? 'Listening…' : phase === 'working' ? 'Working…' : 'Tap the mic and speak'}
+                  {speech.listening ? 'Listening… say the full device name' : phase === 'working' ? 'Working…' : 'Tap the mic and speak'}
                 </p>
               </div>
             ) : (
@@ -180,7 +185,7 @@ export const VoiceAssistant: React.FC = () => {
               ) : (
                 !speech.interim && !heard && (
                   <p className="text-sm text-slate-400">
-                    Try "turn on {rooms[0]?.name.toLowerCase()} light" or "turn off all fans".
+                    Say the device name exactly, like "turn on {(firstDevice || 'tube light').toLowerCase()}".
                   </p>
                 )
               )}

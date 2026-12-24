@@ -1,9 +1,12 @@
-import { Device, DeviceType, Room } from "../../types";
+import { Device, DeviceType, PortKind, Room } from "../../types";
 import {
   activeTransition,
   getDeviceStatus,
-  getDeviceTypeFromName,
+  getAutoOffSec,
+  getGeyserEndsAt,
   getIconForRoomName,
+  getPortKind,
+  getPortType,
   isOnValue,
 } from "./helpers";
 import { timerFromRecord } from "./timerData";
@@ -31,15 +34,19 @@ export function buildRoom(
       let type = DeviceType.LIGHT;
       let devStatus = "offline";
       let visible = true; // devices created before port_Show_N existed are shown
+      let kind: PortKind | undefined;
+      let geyserEndsAt: number | undefined;
+      let autoOffSec: number | undefined;
 
       if (details) {
         visible = details[`port_Show_${i}`] !== false;
+        kind = getPortKind(details, i);
+        geyserEndsAt = getGeyserEndsAt(details, i);
+        autoOffSec = getAutoOffSec(details, i);
         isOn = isOnValue(details[`Port_Status_${i}`]);
         const label = details[`label_Name_${i}`];
-        if (label) {
-          name = label;
-          type = getDeviceTypeFromName(label);
-        }
+        if (label) name = label;
+        type = getPortType(name, kind);
         devStatus = getDeviceStatus(details);
       }
 
@@ -66,6 +73,9 @@ export function buildRoom(
         timer: timerValue || undefined,
         deviceStatus: devStatus,
         visible,
+        kind,
+        geyserEndsAt,
+        autoOffSec,
       });
     }
   });

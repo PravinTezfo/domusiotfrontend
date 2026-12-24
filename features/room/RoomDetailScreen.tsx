@@ -77,7 +77,8 @@ export const RoomDetailScreen: React.FC = () => {
     try {
       await setTimer(deviceId, timerDetails);
     } catch (e) {
-      // Error is handled in context
+      // Toast is shown in context; rethrow so the schedule page stays open with the user's input
+      throw e;
     }
   }, [setTimer]);
 

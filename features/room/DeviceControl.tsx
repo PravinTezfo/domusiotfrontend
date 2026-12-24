@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Device, DeviceType } from '../../types';
 import { useHome } from '../../context/HomeContext';
+import { Header, MobileContainer } from '../../components/Layout';
 
 interface DeviceControlProps {
   device: Device;
@@ -16,21 +17,43 @@ interface DeviceControlProps {
       repeatWeekly: boolean;
       repeatOn: string[];
       active: boolean;
+      durationMin?: number;
     }
-  ) => void;
+  ) => void | Promise<void>;
   onUpdate: (id: string, updates: Partial<Device>) => void;
 }
 
-// Helpers for Date & Time Conversion
-const getTodayStr = () => {
-  const d = new Date();
-  return d.toISOString().split('T')[0];
+const GEYSER_PRESETS = [1, 2, 5, 10, 15, 20]; // schedule page run time, ascending
+const GEYSER_MAX_MINUTES = 30;
+
+// Geyser and water pump are set by the admin only, so users can't pick them when editing a port
+const ADMIN_ONLY_TYPES = ['heater', 'water_pump', 'geyser', 'pump', 'water pump'];
+
+// "HH:mm" + minutes -> "HH:mm" (wraps past midnight)
+const addMinutesHHmm = (hhmm: string, minutes: number): string => {
+  const [h, m] = (hhmm || '00:00').split(':').map(Number);
+  const total = (((h * 60 + m + minutes) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 };
+
+const AUTO_OFF_DEFAULT_SEC = 15 * 60;
+const AUTO_PRESETS = [1, 2, 5, 10, 15, 20]; // minutes, shown in this order
+const mmss = (sec: number) => {
+  const s = Math.max(0, Math.round(sec));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+};
+
+// Helpers for Date & Time Conversion
+// Local calendar date (YYYY-MM-DD); toISOString() would give the UTC date, a day behind before 05:30 IST
+const localDateStr = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+const getTodayStr = () => localDateStr(new Date());
 
 const getFutureDateStr = (daysAhead: number) => {
   const d = new Date();
   d.setDate(d.getDate() + daysAhead);
-  return d.toISOString().split('T')[0];
+  return localDateStr(d);
 };
 
 const getCurrentTimeStr = (): string => {
@@ -454,7 +477,7 @@ export const DeviceIcon = React.memo<{ type: DeviceType; active: boolean; custom
 });
 
 export const DeviceControl = React.memo<DeviceControlProps>(({ device, onToggle, onSetTimer, onUpdate }) => {
-  const { state, deleteTimer } = useHome();
+  const { state, deleteTimer, startGeyserTimer, setPortTimer } = useHome();
   const [showTimer, setShowTimer] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
 
@@ -478,6 +501,9 @@ export const DeviceControl = React.memo<DeviceControlProps>(({ device, onToggle,
       setFromDateValue(device.timer?.fromDate || getTodayStr());
       setEndDateValue(device.timer?.endDate || getFutureDateStr(10));
       setRepeatWeeklyValue(device.timer?.repeatWeekly !== undefined ? device.timer.repeatWeekly : true);
+      const saved = device.timer?.durationMin;
+      if (saved && GEYSER_PRESETS.includes(saved)) { setGeyserCustom(false); setGeyserMinutes(saved); }
+      else if (saved) { setGeyserCustom(true); setGeyserCustomText(String(saved)); }
     }
   }, [showTimer, device.timer]);
 
@@ -498,15 +524,42 @@ export const DeviceControl = React.memo<DeviceControlProps>(({ device, onToggle,
       return typeKey ? state.deviceIcons[typeKey] : undefined;
   }, [state.deviceIcons, device.type]);
 
+  const [savingTimer, setSavingTimer] = useState(false);
+
+  // The schedule screen is a full page: the phone's Back button closes it instead of leaving the room
+  const openTimer = () => {
+    window.history.pushState({ domusSchedule: device.id }, '');
+    setShowTimer(true);
+  };
+  const closeTimer = () => {
+    if (window.history.state?.domusSchedule === device.id) window.history.back();
+    else setShowTimer(false);
+  };
+  useEffect(() => {
+    if (!showTimer) return;
+    const onPop = () => setShowTimer(false);
+    window.addEventListener('popstate', onPop);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [showTimer]);
+
   const handleSaveTimerSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+    if (!canSaveTimer || savingTimer) return;
+    setSavingTimer(true);
+
     const onTimeFormatted = constructDateTimeString(fromDateValue, onTimeValue);
 
     // Build the expanded timer object matching types
+    // Geyser: OFF time = ON time + the chosen minutes
     const timerDetails = {
       onTime: onTimeValue,
-      offTime: offTimeValue,
+      offTime: isSpecial ? addMinutesHHmm(onTimeValue, geyserChosen) : offTimeValue,
+      ...(isSpecial ? { durationMin: geyserChosen } : {}),
       fromDate: fromDateValue,
       endDate: endDateValue,
       repeatWeekly: repeatWeeklyValue,
@@ -514,8 +567,14 @@ export const DeviceControl = React.memo<DeviceControlProps>(({ device, onToggle,
       active: true
     };
 
-    // Call actual single API with advanced timer structure
-    await onSetTimer(device.id, timerDetails);
+    // Call actual single API with advanced timer structure (keeps the page open if it fails)
+    try {
+      await onSetTimer(device.id, timerDetails);
+    } catch {
+      setSavingTimer(false);
+      return;
+    }
+    setSavingTimer(false);
 
     // Save metadata locally to persistent storage so it displays perfectly
     localStorage.setItem(`domus_adv_timer_${device.id}`, JSON.stringify(timerDetails));
@@ -529,7 +588,7 @@ export const DeviceControl = React.memo<DeviceControlProps>(({ device, onToggle,
       }
     });
 
-    setShowTimer(false);
+    closeTimer();
   };
 
   const clearTimer = async () => {
@@ -560,6 +619,94 @@ export const DeviceControl = React.memo<DeviceControlProps>(({ device, onToggle,
   };
 
   const isTimerConfigured = device.timer?.active && device.timer?.onTime && device.timer?.offTime;
+
+  // Geyser ports (marked by the admin) use a minutes countdown instead of an ON/OFF schedule
+  const isSpecial = device.kind === 'geyser' || device.kind === 'pump';
+  const kindLabel = device.kind === 'geyser' ? 'Geyser' : 'Water pump';
+  const [geyserMinutes, setGeyserMinutes] = useState<number>(15);
+  const [geyserCustom, setGeyserCustom] = useState(false);
+  const [geyserCustomText, setGeyserCustomText] = useState('15');
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const geyserRunning = isSpecial && device.isOn && !!device.geyserEndsAt && device.geyserEndsAt > nowMs;
+  useEffect(() => {
+    if (!isSpecial || !device.geyserEndsAt || !device.isOn) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [isSpecial, device.geyserEndsAt, device.isOn]);
+
+  // Timer page (geyser / pump): run time in seconds, presets in minutes or custom MIN:SEC up to 30:00
+  const [showAuto, setShowAuto] = useState(false);
+  const [autoPreset, setAutoPreset] = useState(15);
+  const [autoCustom, setAutoCustom] = useState(false);
+  const [autoMin, setAutoMin] = useState('15');
+  const [autoSec, setAutoSec] = useState('00');
+  const [savingAuto, setSavingAuto] = useState(false);
+  const autoChosenSec = autoCustom ? (Number(autoMin) || 0) * 60 + (Number(autoSec) || 0) : autoPreset * 60;
+  const autoValid =
+    Number.isInteger(autoChosenSec) && autoChosenSec >= 10 && autoChosenSec <= 1800 &&
+    (!autoCustom || (Number(autoSec) >= 0 && Number(autoSec) <= 59 && Number(autoMin) >= 0));
+  const openAuto = () => {
+    const cur = device.autoOffSec ?? AUTO_OFF_DEFAULT_SEC;
+    if (cur % 60 === 0 && AUTO_PRESETS.includes(cur / 60)) {
+      setAutoCustom(false);
+      setAutoPreset(cur / 60);
+    } else {
+      setAutoCustom(true);
+    }
+    setAutoMin(String(Math.floor(cur / 60)));
+    setAutoSec(String(cur % 60).padStart(2, '0'));
+    window.history.pushState({ domusAuto: device.id }, '');
+    setShowAuto(true);
+  };
+  const closeAuto = () => {
+    if (window.history.state?.domusAuto === device.id) window.history.back();
+    else setShowAuto(false);
+  };
+  useEffect(() => {
+    if (!showAuto) return;
+    const onPop = () => setShowAuto(false);
+    window.addEventListener('popstate', onPop);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      document.body.style.overflow = prev;
+    };
+  }, [showAuto]);
+  const saveAuto = async () => {
+    if (!autoValid || savingAuto) return;
+    setSavingAuto(true);
+    try {
+      await setPortTimer(device.id, autoChosenSec);
+      setSavingAuto(false);
+      closeAuto();
+    } catch {
+      setSavingAuto(false); // toast already shown; keep the page open
+    }
+  };
+  const geyserMinsLeft = geyserRunning ? Math.max(1, Math.ceil((device.geyserEndsAt! - nowMs) / 60000)) : 0;
+  const geyserLeftLabel = geyserRunning ? `OFF in ${mmss(Math.ceil((device.geyserEndsAt! - nowMs) / 1000))}` : `OFF in ${geyserMinsLeft} min`;
+  const customMins = Number(geyserCustomText);
+  const geyserChosen = geyserCustom ? customMins : geyserMinutes;
+  const geyserChosenValid = Number.isInteger(geyserChosen) && geyserChosen >= 1 && geyserChosen <= GEYSER_MAX_MINUTES;
+
+  const runGeyser = async (minutes: number) => {
+    if (savingTimer) return;
+    setSavingTimer(true);
+    try {
+      await startGeyserTimer(device.id, minutes);
+      setSavingTimer(false);
+      closeTimer();
+    } catch {
+      setSavingTimer(false); // toast already shown; keep the page open
+    }
+  };
+  const canSaveTimer =
+    !!onTimeValue &&
+    (isSpecial ? geyserChosenValid : !!offTimeValue && onTimeValue !== offTimeValue) &&
+    !!fromDateValue && !!endDateValue && endDateValue >= fromDateValue &&
+    (!repeatWeeklyValue || repeatDays.length > 0);
   const isOffline = device.deviceStatus ? String(device.deviceStatus).toLowerCase() === 'offline' : false;
 
   return (
@@ -613,17 +760,64 @@ export const DeviceControl = React.memo<DeviceControlProps>(({ device, onToggle,
       
       <div className="mt-2 min-w-0">
         <h3 className="font-semibold text-slate-100 truncate text-base">{device.name}</h3>
-        <p className="text-xs text-slate-400 capitalize">{device.type.replace('_', ' ')}</p>
+        <p className="text-xs text-slate-400 capitalize">{isSpecial ? kindLabel : device.type.replace('_', ' ')}</p>
       </div>
 
       <div className="mt-auto pt-2 border-t border-slate-700/50 min-w-0">
-        {isTimerConfigured ? (
+        {isSpecial ? (
+          <div className="grid gap-1.5">
+            {/* Scheduler: days / ON time / dates page */}
+            <button
+              type="button"
+              disabled={isOffline}
+              onClick={openTimer}
+              className={`w-full py-2 px-2.5 rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-between gap-1 active:scale-95 transition border ${
+                isTimerConfigured ? 'border-[#3b3f8f] bg-[#1f2350] text-indigo-300' : 'border-slate-700 bg-slate-900/50 text-indigo-400'
+              } ${isOffline ? 'opacity-55 cursor-not-allowed' : ''}`}
+            >
+              <span>Scheduler</span>
+              <span className={`truncate ${isTimerConfigured ? 'text-indigo-200' : 'text-slate-400 font-semibold'}`}>
+                {isTimerConfigured ? format12HourStr(device.timer?.onTime) : 'Set'}
+              </span>
+            </button>
+            {/* Timer: run time each time it is switched ON; counts down while ON */}
+            <button
+              type="button"
+              disabled={isOffline}
+              onClick={openAuto}
+              className={`w-full py-2 px-2.5 rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-between gap-1 active:scale-95 transition border ${
+                geyserRunning ? 'border-indigo-500 bg-indigo-900 text-white' : 'border-slate-700 bg-slate-900/50 text-indigo-400'
+              } ${isOffline ? 'opacity-55 cursor-not-allowed' : ''}`}
+            >
+              <span>Timer</span>
+              <span className={`tabular-nums ${geyserRunning ? 'text-white' : 'text-slate-400 font-semibold'}`}>
+                {geyserRunning ? mmss(Math.ceil((device.geyserEndsAt! - nowMs) / 1000)) : mmss(device.autoOffSec ?? AUTO_OFF_DEFAULT_SEC)}
+              </span>
+            </button>
+          </div>
+        ) : geyserRunning ? (
+            <div
+              onClick={isOffline ? undefined : openTimer}
+              className={`w-full py-2 px-3 border border-orange-500/40 bg-orange-500/10 rounded-xl text-[11px] sm:text-xs font-bold text-orange-200 flex items-center justify-between cursor-pointer select-none ${isOffline ? 'opacity-55 cursor-not-allowed' : ''}`}
+            >
+              <span className="truncate pr-1">{geyserLeftLabel}</span>
+              <button
+                disabled={isOffline || savingTimer}
+                onClick={(e) => { e.stopPropagation(); runGeyser(0); }}
+                className="text-orange-300/80 hover:text-red-400 p-0.5 rounded"
+                title="Turn OFF now"
+                aria-label="Turn geyser OFF now"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+              </button>
+            </div>
+        ) : isTimerConfigured ? (
           <div className="relative group w-full">
             <div 
-              onClick={isOffline ? undefined : () => setShowTimer(true)}
+              onClick={isOffline ? undefined : openTimer}
              className={`w-full text-center py-2 px-3 border border-[#3b3f8f] bg-[#1f2350] active:scale-95 transition-transform duration-100 rounded-xl text-[11px] sm:text-xs font-bold text-indigo-300 tracking-wide flex items-center justify-between cursor-pointer select-none ${isOffline ? 'opacity-55 cursor-not-allowed' : ''}`} >
               <span className="truncate pr-1">
-                {format12HourStr(device.timer?.onTime)} - {format12HourStr(device.timer?.offTime)}
+                {format12HourStr(device.timer?.onTime)} - {device.timer?.durationMin ? `${device.timer.durationMin} min` : format12HourStr(device.timer?.offTime)}
               </span>
               <button
                 disabled={isOffline}
@@ -641,7 +835,7 @@ export const DeviceControl = React.memo<DeviceControlProps>(({ device, onToggle,
         ) : (
           <button 
             disabled={isOffline}
-            onClick={() => setShowTimer(true)}
+            onClick={openTimer}
             className={`w-full text-center py-2 px-3 border border-slate-700 bg-slate-900/50 hover:bg-slate-900 transition-colors duration-200 hover:border-slate-600 rounded-xl text-[11px] sm:text-xs font-bold text-indigo-400 uppercase tracking-widest active:scale-95 ${isOffline ? 'opacity-55 cursor-not-allowed hover:bg-slate-900/50 hover:border-slate-700' : ''}`}
           >
             SET Timer
@@ -649,137 +843,314 @@ export const DeviceControl = React.memo<DeviceControlProps>(({ device, onToggle,
         )}
       </div>
 
-      {/* Advanced Timer Layout Matching Mockup */}
+      {/* Schedule screen: a full page in the same frame and style as the home page */}
       {/* Rendered into <body>: the card's [contain:paint] would otherwise trap a fixed overlay inside the card */}
       {showTimer && createPortal(
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-black/70">
-          <div className="bg-slate-900 border border-slate-700/60 text-white rounded-2xl w-full max-w-[290px] sm:max-w-md shadow-2xl p-4 sm:p-6 flex flex-col gap-4 sm:gap-5 overflow-y-auto max-h-[95vh] font-sans">
-            
-            {/* Header */}
-            <div>
-              <h4 className="text-lg sm:text-xl font-bold tracking-tight text-white">{device.name}</h4>
-              <p className="text-[11px] sm:text-xs font-medium tracking-wide text-slate-400 capitalize">{device.type.replace('_', ' ')} - Timer Setting</p>
-            </div>
+        <div role="dialog" aria-modal="true" aria-label={`${device.name} timer`} className="fixed inset-0 z-[100] bg-slate-950">
+          <MobileContainer>
+            <Header
+              title={device.name}
+              subtitle={isSpecial ? `${kindLabel} - Timer Setting` : `${device.type.replace('_', ' ')} - Timer Setting`}
+              onBack={closeTimer}
+              userName={state.userName}
+            />
+            <form onSubmit={handleSaveTimerSubmit} className="flex-1 flex flex-col min-h-0">
+              <main className="flex-1 overflow-y-auto px-6 pb-6 space-y-6">
 
-            {/* Repeat ON Day Selectors */}
-            <div className="space-y-1.5">
-              <span className="text-[11px] sm:text-xs font-semibold tracking-wide text-slate-300">Repeat ON</span>
-              <div className="flex justify-between gap-1 sm:gap-1.5 items-center">
-                {daysList.map((day) => {
-                  const isSelected = repeatDays.includes(day);
-                  return (
+                {/* Geyser running now */}
+                {geyserRunning && (
+                  <div className="rounded-3xl border border-orange-500/30 bg-orange-500/10 p-4 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-semibold text-orange-200">{kindLabel} is ON</div>
+                      <div className="text-xl font-extrabold text-white">{geyserLeftLabel}</div>
+                    </div>
                     <button
-                      key={day}
                       type="button"
-                      onClick={() => toggleDaySelection(day)}
-                      className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full text-[10px] sm:text-xs font-bold transition flex items-center justify-center select-none ${
-                        isSelected 
-                          ? 'bg-gradient-to-tr from-indigo-500 to-indigo-600 text-white shadow-md shadow-indigo-500/30 font-extrabold scale-105' 
-                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                      }`}
+                      disabled={savingTimer}
+                      onClick={() => runGeyser(0)}
+                      className="px-4 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm font-bold text-red-300 hover:bg-slate-700 disabled:opacity-50"
                     >
-                      {day}
+                      Turn OFF now
                     </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <form onSubmit={handleSaveTimerSubmit} className="flex flex-col gap-4 sm:gap-5">
-              
-              {/* ON/OFF Time */}
-              <div className="space-y-1.5">
-                <span className="text-[11px] sm:text-xs font-semibold tracking-wide text-slate-300">ON/OFF Time</span>
-                <div className="flex gap-2.5">
-                  
-                  {/* Turn ON Input Card */}
-                  <div className="flex-1 bg-slate-800/80 border border-slate-700/50 hover:border-slate-600 rounded-xl p-2.5 flex flex-col gap-1.5 transition justify-between min-h-[96px] min-w-0">
-                    <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 text-center block">Turn ON</span>
-                    <CustomTimePicker 
-                      value={onTimeValue}
-                      onChange={setOnTimeValue}
-                      label="Turn ON Time"
-                    />
-                    <span className="text-[10.5px] text-slate-400 text-center font-semibold block truncate">{format12HourStr(onTimeValue)}</span>
                   </div>
+                )}
 
-                  {/* Turn OFF Input Card */}
-                  <div className="flex-1 bg-slate-800/80 border border-slate-700/50 hover:border-slate-600 rounded-xl p-2.5 flex flex-col gap-1.5 transition justify-between min-h-[96px] min-w-0">
-                    <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 text-center block">Turn OFF</span>
-                    <CustomTimePicker 
-                      value={offTimeValue}
-                      onChange={setOffTimeValue}
-                      label="Turn OFF Time"
-                    />
-                    <span className="text-[10.5px] text-slate-400 text-center font-semibold block truncate">{format12HourStr(offTimeValue)}</span>
+                {/* 1. Repeat ON days */}
+                <section className="space-y-2">
+                  <h2 className="text-sm font-bold text-slate-300">Repeat ON</h2>
+                  <div className="grid grid-cols-7 gap-1.5">
+                    {daysList.map((day) => {
+                      const isSelected = repeatDays.includes(day);
+                      return (
+                        <button
+                          key={day}
+                          type="button"
+                          aria-pressed={isSelected}
+                          disabled={!repeatWeeklyValue}
+                          onClick={() => toggleDaySelection(day)}
+                          className={`h-10 rounded-full text-xs font-bold transition flex items-center justify-center select-none disabled:opacity-40 ${
+                            isSelected
+                              ? 'bg-gradient-to-tr from-indigo-500 to-indigo-600 text-white shadow-md shadow-indigo-500/30'
+                              : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                          }`}
+                        >
+                          {day}
+                        </button>
+                      );
+                    })}
                   </div>
+                  {repeatWeeklyValue && repeatDays.length === 0 && (
+                    <p className="text-xs text-amber-400">Pick at least one day.</p>
+                  )}
+                </section>
 
-                </div>
-              </div>
-
-              {/* Active Date Range */}
-              <div className="space-y-1.5">
-                <span className="text-[11px] sm:text-xs font-semibold tracking-wide text-slate-300">Active Date Range</span>
-                <div className="flex gap-2.5">
-                  
-                  {/* From Date Input Card */}
-                  <div className="flex-1 bg-slate-800/80 border border-slate-700/50 hover:border-slate-600 rounded-xl p-2.5 flex flex-col gap-1.5 transition justify-between min-h-[96px] min-w-0 font-sans">
-                    <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 text-center block">From Date</span>
-                    <CustomDatePicker 
-                      value={fromDateValue}
-                      minDateStr={getTodayStr()}
-                      onChange={setFromDateValue}
-                      label="From Date"
-                    />
-                    <span className="text-[10.5px] text-slate-400 text-center font-semibold block truncate">{parsedFrom.label} ({parsedFrom.dayName})</span>
+                {/* 2. ON/OFF time (geyser: ON time + how long it runs) */}
+                <section className="space-y-2">
+                  <h2 className="text-sm font-bold text-slate-300">{isSpecial ? 'ON Time and Duration' : 'ON/OFF Time'}</h2>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="bg-slate-800/50 border border-slate-700/50 rounded-3xl p-3 flex flex-col gap-2 justify-between min-h-[110px] min-w-0">
+                      <span className="text-[11px] uppercase font-bold tracking-wider text-slate-400 text-center block">Turn ON</span>
+                      <CustomTimePicker value={onTimeValue} onChange={setOnTimeValue} label="Turn ON Time" />
+                      <span className="text-xs text-slate-400 text-center font-semibold block truncate">{format12HourStr(onTimeValue)}</span>
+                    </div>
+                    {isSpecial ? (
+                      <div className="bg-slate-800/50 border border-slate-700/50 rounded-3xl p-3 flex flex-col gap-2 justify-between min-h-[110px] min-w-0">
+                        <span className="text-[11px] uppercase font-bold tracking-wider text-slate-400 text-center block">Turn OFF</span>
+                        <span className="text-2xl font-extrabold text-white text-center">{geyserChosenValid ? `${geyserChosen} min` : '--'}</span>
+                        <span className="text-xs text-slate-400 text-center font-semibold block truncate">
+                          {geyserChosenValid ? `at ${format12HourStr(addMinutesHHmm(onTimeValue, geyserChosen))}` : 'pick minutes below'}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="bg-slate-800/50 border border-slate-700/50 rounded-3xl p-3 flex flex-col gap-2 justify-between min-h-[110px] min-w-0">
+                        <span className="text-[11px] uppercase font-bold tracking-wider text-slate-400 text-center block">Turn OFF</span>
+                        <CustomTimePicker value={offTimeValue} onChange={setOffTimeValue} label="Turn OFF Time" />
+                        <span className="text-xs text-slate-400 text-center font-semibold block truncate">{format12HourStr(offTimeValue)}</span>
+                      </div>
+                    )}
                   </div>
+                  {isSpecial && (
+                    <>
+                      <div className="grid grid-cols-3 gap-2">
+                        {GEYSER_PRESETS.map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            aria-pressed={!geyserCustom && geyserMinutes === m}
+                            onClick={() => { setGeyserCustom(false); setGeyserMinutes(m); }}
+                            className={`h-12 rounded-2xl text-base font-extrabold transition ${
+                              !geyserCustom && geyserMinutes === m
+                                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-500/30'
+                                : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                            }`}
+                          >
+                            {m}<span className="text-xs font-semibold ml-0.5">m</span>
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          aria-pressed={geyserCustom}
+                          onClick={() => setGeyserCustom(true)}
+                          className={`col-span-3 h-12 rounded-2xl text-sm font-extrabold transition ${
+                            geyserCustom ? 'bg-indigo-600 text-white shadow-md shadow-indigo-500/30' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                          }`}
+                        >
+                          Custom
+                        </button>
+                      </div>
+                      {geyserCustom && (
+                        <label className="flex items-center gap-3 bg-slate-800/50 border border-slate-700/50 rounded-2xl p-3">
+                          <span className="text-sm text-slate-300">Minutes (1 to {GEYSER_MAX_MINUTES})</span>
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            min={1}
+                            max={GEYSER_MAX_MINUTES}
+                            value={geyserCustomText}
+                            onChange={(e) => setGeyserCustomText(e.target.value)}
+                            className="ml-auto w-24 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-base text-white text-center focus:ring-2 focus:ring-indigo-500 outline-none"
+                          />
+                        </label>
+                      )}
+                      {geyserCustom && !geyserChosenValid && (
+                        <p className="text-xs text-amber-400">Enter a whole number from 1 to {GEYSER_MAX_MINUTES}.</p>
+                      )}
+                    </>
+                  )}
+                  {!isSpecial && onTimeValue === offTimeValue && (
+                    <p className="text-xs text-amber-400">ON and OFF time can't be the same.</p>
+                  )}
+                </section>
 
-                  {/* End Date Input Card */}
-                  <div className="flex-1 bg-slate-800/80 border border-slate-700/50 hover:border-slate-600 rounded-xl p-2.5 flex flex-col gap-1.5 transition justify-between min-h-[96px] min-w-0 font-sans">
-                    <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 text-center block">End Date</span>
-                    <CustomDatePicker 
-                      value={endDateValue}
-                      minDateStr={fromDateValue}
-                      onChange={setEndDateValue}
-                      label="End Date"
-                    />
-                    <span className="text-[10.5px] text-indigo-400 text-center font-bold block truncate">{computedDays}</span>
+                {/* 3. Active date range */}
+                <section className="space-y-2">
+                  <h2 className="text-sm font-bold text-slate-300">Active Date Range</h2>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="bg-slate-800/50 border border-slate-700/50 rounded-3xl p-3 flex flex-col gap-2 justify-between min-h-[110px] min-w-0">
+                      <span className="text-[11px] uppercase font-bold tracking-wider text-slate-400 text-center block">From Date</span>
+                      <CustomDatePicker value={fromDateValue} minDateStr={getTodayStr()} onChange={setFromDateValue} label="From Date" />
+                      <span className="text-xs text-slate-400 text-center font-semibold block truncate">{parsedFrom.label} ({parsedFrom.dayName})</span>
+                    </div>
+                    <div className="bg-slate-800/50 border border-slate-700/50 rounded-3xl p-3 flex flex-col gap-2 justify-between min-h-[110px] min-w-0">
+                      <span className="text-[11px] uppercase font-bold tracking-wider text-slate-400 text-center block">End Date</span>
+                      <CustomDatePicker value={endDateValue} minDateStr={fromDateValue} onChange={setEndDateValue} label="End Date" />
+                      <span className="text-xs text-indigo-400 text-center font-bold block truncate">{computedDays}</span>
+                    </div>
                   </div>
+                </section>
 
-                </div>
-              </div>
+                {/* 4. Repeat weekly */}
+                <section className="flex items-center justify-between py-3 border-t border-b border-slate-800">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-300">Repeat Weekly</h2>
+                    {!repeatWeeklyValue && <p className="text-xs text-slate-500">Off: runs every day between the dates.</p>}
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={repeatWeeklyValue}
+                    aria-label="Repeat weekly"
+                    onClick={() => setRepeatWeeklyValue(!repeatWeeklyValue)}
+                    className={`w-11 h-6 rounded-full relative transition-colors duration-300 flex-shrink-0 ${repeatWeeklyValue ? 'bg-indigo-600' : 'bg-slate-700'}`}
+                  >
+                    <div className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-transform duration-300 ${repeatWeeklyValue ? 'translate-x-5' : 'translate-x-0'}`} />
+                  </button>
+                </section>
 
-              {/* Repeat Weekly IOS Toggle Switch */}
-              <div className="flex items-center justify-between py-1.5 border-t border-b border-slate-800">
-                <span className="text-[11px] sm:text-xs font-semibold tracking-wide text-slate-300">Repeat Weekly</span>
-                <button 
+                {/* Geyser: run once right now, without saving a schedule */}
+                {isSpecial && !geyserRunning && (
+                  <button
+                    type="button"
+                    disabled={!geyserChosenValid || savingTimer}
+                    onClick={() => runGeyser(geyserChosen)}
+                    className="w-full py-3 rounded-2xl border border-orange-500/40 bg-orange-500/10 text-orange-200 font-bold text-sm hover:bg-orange-500/20 disabled:opacity-50"
+                  >
+                    {geyserChosenValid ? `Turn ON now for ${geyserChosen} min` : 'Turn ON now'}
+                  </button>
+                )}
+
+                {/* Remove an existing schedule */}
+                {isTimerConfigured && (
+                  <button
+                    type="button"
+                    onClick={async () => { await clearTimer(); closeTimer(); }}
+                    className="text-sm font-semibold text-red-400 hover:text-red-300 py-1"
+                  >
+                    Remove schedule
+                  </button>
+                )}
+              </main>
+
+              {/* Save & Cancel, pinned to the bottom */}
+              <div className="shrink-0 px-6 py-4 border-t border-slate-800 flex gap-3">
+                <button
                   type="button"
-                  onClick={() => setRepeatWeeklyValue(!repeatWeeklyValue)}
-                  className={`w-11 h-6 rounded-full relative transition-colors duration-300 flex-shrink-0 ${repeatWeeklyValue ? 'bg-indigo-600' : 'bg-slate-800'}`}
-                >
-                  <div className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-transform duration-300 ${repeatWeeklyValue ? 'translate-x-5' : 'translate-x-0'}`} />
-                </button>
-              </div>
-
-              {/* Save & Cancel Actions */}
-              <div className="flex gap-2.5 mt-2">
-                <button 
-                  type="button"
-                  onClick={() => setShowTimer(false)}
-                  className="flex-1 py-2.5 sm:py-3 text-slate-400 hover:text-slate-200 font-semibold hover:opacity-80 active:scale-95 transition text-center rounded-xl text-xs sm:text-sm border border-slate-800 hover:border-slate-700 bg-slate-900/50 hover:bg-slate-800/40"
+                  onClick={closeTimer}
+                  className="flex-1 py-3 text-slate-400 hover:text-slate-200 font-semibold rounded-xl text-sm border border-slate-800 hover:border-slate-700 bg-slate-900/50 active:scale-95 transition"
                 >
                   Cancel
                 </button>
-                <button 
+                <button
                   type="submit"
-                  className="flex-1 py-2.5 sm:py-3 bg-indigo-600 hover:bg-indigo-500 text-white active:scale-95 transition rounded-xl sm:rounded-2xl font-extrabold tracking-wide text-center text-xs sm:text-sm shadow-lg shadow-indigo-600/30"
+                  disabled={!canSaveTimer || savingTimer}
+                  className="flex-1 py-3 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-2xl font-extrabold tracking-wide text-sm shadow-lg shadow-indigo-600/30 active:scale-95 transition"
                 >
-                  Save Timer
+                  {savingTimer ? 'Saving…' : 'Save Timer'}
                 </button>
               </div>
-
             </form>
-          </div>
+          </MobileContainer>
+        </div>,
+        document.body
+      )}
+
+      {/* Geyser / pump Timer page: how long the port stays ON each time it is switched ON */}
+      {showAuto && createPortal(
+        <div role="dialog" aria-modal="true" aria-label={`${device.name} timer`} className="fixed inset-0 z-[100] bg-slate-950">
+          <MobileContainer>
+            <Header title={device.name} subtitle={`${kindLabel} - Timer`} onBack={closeAuto} userName={state.userName} />
+            <main className="flex-1 overflow-y-auto px-6 pb-6 space-y-6">
+              <div className="rounded-3xl border border-slate-700/50 bg-slate-800/50 p-4 text-center">
+                <div className="text-5xl font-extrabold tabular-nums text-white">{autoValid ? mmss(autoChosenSec) : '--:--'}</div>
+                <div className="text-xs text-slate-400 mt-1">Turns OFF this long after it is switched ON</div>
+              </div>
+
+              <section className="space-y-2">
+                <h2 className="text-sm font-bold text-slate-300">Auto OFF after</h2>
+                <div className="grid grid-cols-3 gap-2">
+                  {AUTO_PRESETS.map((m) => {
+                    const on = !autoCustom && autoPreset === m;
+                    return (
+                      <button
+                        key={m}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => { setAutoCustom(false); setAutoPreset(m); }}
+                        className={`h-12 rounded-2xl text-base font-extrabold transition ${
+                          on ? 'bg-gradient-to-tr from-indigo-500 to-indigo-600 text-white shadow-md shadow-indigo-500/30' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                        }`}
+                      >
+                        {m}<span className="text-xs font-semibold ml-0.5">min</span>
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    aria-pressed={autoCustom}
+                    onClick={() => setAutoCustom(true)}
+                    className={`col-span-3 h-12 rounded-2xl text-base font-extrabold transition ${
+                      autoCustom ? 'bg-gradient-to-tr from-indigo-500 to-indigo-600 text-white shadow-md shadow-indigo-500/30' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                    }`}
+                  >
+                    Custom
+                  </button>
+                </div>
+              </section>
+
+              {autoCustom && (
+                <section className="space-y-2">
+                  <h2 className="text-sm font-bold text-slate-300">Custom time</h2>
+                  <div className="grid grid-cols-[1fr_auto_1fr] gap-2 items-center rounded-3xl border border-slate-700/50 bg-slate-800/50 p-3">
+                    <label className="text-[11px] font-bold text-slate-400 text-center">
+                      MIN
+                      <input
+                        type="number" inputMode="numeric" min={0} max={30}
+                        value={autoMin} onChange={(e) => setAutoMin(e.target.value)}
+                        className="mt-1 w-full bg-slate-950 border border-slate-800 rounded-xl px-2 py-2 text-2xl font-extrabold text-white text-center focus:ring-2 focus:ring-indigo-500 outline-none"
+                      />
+                    </label>
+                    <span className="text-2xl font-extrabold text-slate-600 pt-4">:</span>
+                    <label className="text-[11px] font-bold text-slate-400 text-center">
+                      SEC
+                      <input
+                        type="number" inputMode="numeric" min={0} max={59}
+                        value={autoSec} onChange={(e) => setAutoSec(e.target.value)}
+                        className="mt-1 w-full bg-slate-950 border border-slate-800 rounded-xl px-2 py-2 text-2xl font-extrabold text-white text-center focus:ring-2 focus:ring-indigo-500 outline-none"
+                      />
+                    </label>
+                  </div>
+                  {!autoValid && <p className="text-xs text-amber-400">Choose between 00:10 and 30:00.</p>}
+                </section>
+              )}
+            </main>
+            <div className="shrink-0 px-6 py-4 border-t border-slate-800 flex gap-3">
+              <button
+                type="button"
+                onClick={closeAuto}
+                className="flex-1 py-3 text-slate-400 hover:text-slate-200 font-semibold rounded-xl text-sm border border-slate-800 hover:border-slate-700 bg-slate-900/50 active:scale-95 transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!autoValid || savingAuto}
+                onClick={saveAuto}
+                className="flex-1 py-3 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-2xl font-extrabold tracking-wide text-sm shadow-lg shadow-indigo-600/30 active:scale-95 transition"
+              >
+                {savingAuto ? 'Saving…' : 'Save Timer'}
+              </button>
+            </div>
+          </MobileContainer>
         </div>,
         document.body
       )}
@@ -800,6 +1171,15 @@ export const DeviceControl = React.memo<DeviceControlProps>(({ device, onToggle,
                   required
                 />
               </div>
+              {device.kind ? (
+                <div>
+                  <label className="text-xs text-slate-400 uppercase font-bold mb-1 block">Device Type</label>
+                  <div className="w-full flex items-center justify-between bg-slate-700/50 border border-dashed border-slate-600 text-slate-300 p-3 rounded-xl" aria-label="Device type, set by the admin">
+                    {kindLabel}
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="text-slate-500"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                  </div>
+                </div>
+              ) : (
               <div>
                 <label className="text-xs text-slate-400 uppercase font-bold mb-1 block">Device Type</label>
                 <select 
@@ -808,17 +1188,18 @@ export const DeviceControl = React.memo<DeviceControlProps>(({ device, onToggle,
                   className="w-full bg-slate-700 border-none text-white p-3 rounded-xl focus:ring-2 focus:ring-indigo-500 appearance-none"
                 >
                   {state.supportedTypes ? (
-                     state.supportedTypes.map(t => {
+                     state.supportedTypes.filter(t => !ADMIN_ONLY_TYPES.includes(t.toLowerCase())).map(t => {
                         const val = t.toLowerCase().replace(' ', '_');
                         return <option key={t} value={val}>{t}</option>;
                      })
                   ) : (
-                    Object.values(DeviceType).map(type => (
+                    Object.values(DeviceType).filter(type => !ADMIN_ONLY_TYPES.includes(type)).map(type => (
                       <option key={type} value={type} className="capitalize">{type.replace('_', ' ')}</option>
                     ))
                   )}
                 </select>
               </div>
+              )}
               <div className="flex gap-2 mt-4">
                 <button 
                   type="button"
